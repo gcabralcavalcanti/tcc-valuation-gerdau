@@ -127,8 +127,7 @@ expect = pd.DataFrame(exp).dropna(axis=1, how="all")  # o Focus ainda não publi
 #     fev/2025 usa esse último valor (o mais recente público na data);
 #   NTN-F: taxa de compra do prefixado com juros semestrais de vencimento mais longo ofertado no último dia
 #     útil antes da data-base (Tesouro Direto);
-#   receita no Brasil: nota geográfica do 20-F do exercício, como publicada pela 1ª vez
-#     (ver "Brasil x exterior e câmbio (20-F)/Relatório Brasil x exterior.md").
+#   receita no Brasil: nota geográfica do 20-F do exercício, como publicada pela 1ª vez.
 spread = pd.read_csv(
     os.path.join(os.path.dirname(PLANILHA_COMPLETA), "spread_baa_mensal.csv"), parse_dates=["mes"]
 ).set_index("mes")["spread_baa"]

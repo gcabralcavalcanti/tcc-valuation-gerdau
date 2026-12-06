@@ -12,7 +12,7 @@ Saídas (raw/yfinance/):
 
 Observações:
 - O "Close" do Yahoo já é ajustado por desdobramentos/bonificações (não por proventos);
-  o "Adj Close" é ajustado também por proventos (retorno total). Ver Fontes e notas dos dados.md.
+  o "Adj Close" é ajustado também por proventos (retorno total).
 - Se o yfinance falhar, tenta-se a API do stooq (CSV) como alternativa para os preços.
 Uso:  python -I 02_precos_yfinance.py [--forcar]
 """

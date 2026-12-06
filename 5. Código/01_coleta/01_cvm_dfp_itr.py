@@ -2,9 +2,9 @@
 01 — CVM Dados Abertos: DFP (anual) e ITR (trimestral) de Gerdau S.A. e pares.
 
 Etapas
-  1. Baixa o cadastro de companhias abertas e localiza, PELO NOME, os códigos CVM de
+  1. Baixa o cadastro de companhias abertas e localiza pelo nome os códigos CVM de
      CSN (Cia Siderúrgica Nacional) e Usiminas; confirma Gerdau S.A. = CVM 3980 / CNPJ 33.611.500/0001-19.
-     (NUNCA Metalúrgica Gerdau, CVM 2879.)
+     (A holding Metalúrgica Gerdau, CVM 2879, fica de fora.)
   2. Baixa os zips DFP 2010–2025 e ITR 2011–2026 para raw/cvm/dfp e raw/cvm/itr (se ainda não existirem).
   3. Lê, de dentro de cada zip (sem extrair tudo), apenas as linhas das empresas-alvo em:
        BPA_con, BPP_con, DRE_con, DFC_MI_con, DFC_MD_con (demonstrações consolidadas)

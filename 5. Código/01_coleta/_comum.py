@@ -28,7 +28,7 @@ PLANILHA_COMPLETA = os.path.join(
 )  # tudo o que foi coletado, para consulta
 LOG_PROVENIENCIA = os.path.join(PASTA_RAW, "_proveniencia.csv")
 
-# Identificação da entidade avaliada (NUNCA usar a Metalúrgica Gerdau, CVM 2879)
+# Identificação da entidade avaliada (a Gerdau S.A.; a holding Metalúrgica Gerdau, CVM 2879, fica de fora)
 GERDAU_CD_CVM = 3980
 GERDAU_CNPJ = "33.611.500/0001-19"
 
