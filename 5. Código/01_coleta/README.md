@@ -5,8 +5,8 @@ Podem ser rodados de novo sem efeito colateral: arquivo já baixado não é baix
 
 ## Requisitos
 
-Python 3.10+ e os pacotes de `requirements.txt` (pandas, numpy, openpyxl, requests, yfinance e xlrd, que lê o `.xls`
-do Shiller no 04b):
+Python 3.11+ e os pacotes de `requirements.txt`, nas versões com que a planilha foi gerada (dados baixados até 08/10/2026; rodar de novo hoje traz dados mais novos) (pandas, numpy,
+openpyxl, requests, yfinance e xlrd, que lê o `.xls` do Shiller no 04b):
 
 ```bash
 pip install -r requirements.txt
