@@ -1,42 +1,44 @@
 """
-07 — Monta a planilha ENXUTA do primeiro modelo: "4. Dados Gerdau/Database Valuation Gerdau.xlsx".
+07. Monta a planilha do modelo, "4. Dados Gerdau/Database Valuation Gerdau.xlsx", que vai para o GitHub e que o
+notebook lê. Ela tem o necessário para o FCD em 5 datas-base, uma logo após a DFP de cada exercício de 2020 a 2024:
 
-É esta planilha que vai para o GitHub e que o Colab lê. Ela tem só o necessário para o FCD
-em 5 datas-base anuais (uma por exercício de 2020 a 2024, logo após a divulgação da DFP):
+  Datas-base             as datas, o preço da GGBR4 e o valor de mercado em cada uma
+  Fundamentos            DRE, fluxo de caixa e balanço anuais da Gerdau consolidada desde 2009, com a parcela da
+                         receita obtida no Brasil
+  Itens extraordinários  ganhos e perdas que não se repetem, a tirar do EBIT
+  Preços diários         todo dia útil desde 2009: GGBR4 e Ibovespa (vazios nos dias sem preço) e CDI
+  Macro anual            PIB, IPCA, CDI, Selic e câmbio
+  Expectativas Focus     mediana do Focus disponível em cada data-base (PIB, IPCA, Selic)
+  Mercado nas datas      NTN-F mais longa, spread de crédito Baa e EMBI+ Brasil (taxa livre, custo da dívida e
+                         risco-país)
+  Retornos EUA (anual)   retornos totais reais de ações e títulos de 10 anos dos EUA (prêmio histórico, Shiller)
 
-  Datas-base          as 5 datas, o preço da GGBR4 e o valor de mercado em cada uma
-  Fundamentos         DRE, fluxo de caixa e balanço anuais da Gerdau consolidada, 2009-2024
-  Preços diários      pregões desde 2009: GGBR4, Ibovespa e CDI (para o beta e a estratégia)
-  Macro anual         PIB, IPCA, CDI, Selic e câmbio
-  Expectativas Focus  mediana do Focus disponível em cada data-base (PIB, IPCA, Selic)
-  Mercado nas datas   NTN-F mais longa, spread de crédito Baa, EMBI+ Brasil e % da receita no Brasil (taxa livre,
-                      custo da dívida e risco-país)
-  Retornos EUA (anual) retornos totais reais de ações e títulos de 10 anos dos EUA (prêmio maduro, Shiller)
-
-Os cabeçalhos já trazem nome legível e unidade; o Colab lê com pd.read_excel(url, sheet_name="Fundamentos").
-
-Lê a base completa gerada pelo 06 ("Tabelas intermediárias (CSV)/Base completa (arquivo).xlsx") e os CSVs do 04b;
-não baixa nada.
-Valores monetários em R$ milhões; quantidade de ações em milhões.
+Lê a base completa do 06, as tabelas do 04b e as entradas manuais tiradas do 20-F; não baixa nada.
+Os cabeçalhos trazem nome legível e unidade. Valores monetários em R$ milhões; ações em milhões.
+Uso: python 07_planilha_enxuta.py
 """
 
 import os
-import site
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # pasta dos scripts (código próprio)
-sys.path.append(site.getusersitepackages())  # pacotes instalados com pip --user (o -I os desativa)
-import pandas as pd  # noqa: E402
-from _comum import PLANILHA, PLANILHA_COMPLETA  # noqa: E402
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side  # noqa: E402
+import pandas as pd
+from _comum import (
+    EXERCICIOS_BASE,
+    ITENS_EXTRAORDINARIOS,
+    PLANILHA,
+    PLANILHA_COMPLETA,
+    RECEITA_BRASIL,
+    ler_tratado,
+    primeiro_pregao_apos,
+)
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
-EXERCICIOS_BASE = [2020, 2021, 2022, 2023, 2024]  # uma data-base por exercício
-INICIO_HISTORICO = 2009  # janelas longas de estimação começam aqui
+INICIO_HISTORICO = 2009  # as janelas longas de estimação começam aqui
+ULTIMO_EXERCICIO = max(EXERCICIOS_BASE)  # nada posterior a ele entra na planilha
+MIL_POR_MILHAO = 1e3  # a base completa está em R$ mil
+ACOES_POR_MILHAO = 1e6
+FOCUS_NO_MODELO = ("focus_pib_t", "focus_ipca_t", "focus_selic_t")
 
-base = pd.read_excel(PLANILHA_COMPLETA, sheet_name=None)
-
-# ------------------------------------------------------------------ Fundamentos (R$ mil -> R$ milhões)
-# Só exercícios até o último usado em data-base: nada de informação posterior entra na planilha.
+# Contas dos fundamentos levadas à planilha, em R$ milhões
 CONTAS = [
     "receita_liquida",
     "cpv",
@@ -62,238 +64,274 @@ CONTAS = [
     "pl_total",
     "pl_nao_controladores",
 ]
-f = base["Fundamentos_anuais"]
-f = f[(f["exercicio"] >= INICIO_HISTORICO) & (f["exercicio"] <= max(EXERCICIOS_BASE))].copy()
-fund = f[["exercicio", "dt_receb_primeira"]].rename(columns={"dt_receb_primeira": "data_divulgacao"})
-for c in CONTAS:
-    fund[c] = f[c] / 1e3
-fund["acoes_circulacao"] = f["acoes_circulacao"] / 1e6
-fund["data_divulgacao"] = pd.to_datetime(fund["data_divulgacao"]).dt.date
 
-# ------------------------------------------------------------------ Preços diários (só pregões da B3)
-p = base["Precos_diarios"]
-p = p[(p["pregao_b3"] == 1) & (p["data"] >= f"{INICIO_HISTORICO}-01-01")]
-m = base["Macro_diario"][["data", "cdi_ad"]]
-precos = (
-    p[["data", "ggbr4_fech_nominal", "ggbr4_ajust", "ibov"]]
-    .merge(m, on="data", how="left")
-    .rename(columns={"ggbr4_fech_nominal": "ggbr4_nominal", "ggbr4_ajust": "ggbr4_ajustado", "cdi_ad": "cdi_diario"})
-)
-precos = precos.dropna(subset=["ibov"])  # 1 pregão sem Ibovespa no Yahoo
-precos["data"] = pd.to_datetime(precos["data"]).dt.date
-
-# ------------------------------------------------------------------ Datas-base
-# Data-base = 1º pregão estritamente depois da 1ª entrega da DFP na CVM.
-linhas = []
-for ex in EXERCICIOS_BASE:
-    r = fund[fund["exercicio"] == ex].iloc[0]
-    dia = precos[precos["data"] > r["data_divulgacao"]].iloc[0]
-    linhas.append(
-        {
-            "data_base": dia["data"],
-            "exercicio_disponivel": ex,
-            "data_divulgacao_dfp": r["data_divulgacao"],
-            "ggbr4_preco": dia["ggbr4_nominal"],
-            "acoes_circulacao": r["acoes_circulacao"],
-            "valor_mercado": dia["ggbr4_nominal"] * r["acoes_circulacao"],
-            "divida_liquida": r["divida_liquida"],
-        }
-    )
-datas = pd.DataFrame(linhas)
-
-# ------------------------------------------------------------------ Macro anual
-ma = base["Macro_anual"]
-macro = ma[(ma["ano"] >= INICIO_HISTORICO) & (ma["ano"] <= max(EXERCICIOS_BASE))][
-    ["ano", "pib_real_var", "ipca_ano", "cdi_ano", "selic_meta_fim", "ptax_fim"]
-]
-
-# ------------------------------------------------------------------ Expectativas (Focus) em cada data-base
-# Última pesquisa mensal publicada ANTES da data-base. t0 = ano da pesquisa, t1..t4 = anos seguintes.
-mm = base["Macro_mensal"].copy()
-mm["focus_data_pesquisa"] = pd.to_datetime(mm["focus_data_pesquisa"]).dt.date
-cols_focus = [c for c in mm.columns if c.startswith(("focus_pib_t", "focus_ipca_t", "focus_selic_t"))]
-exp = []
-for d in datas["data_base"]:
-    ult = mm[mm["focus_data_pesquisa"] < d].sort_values("focus_data_pesquisa").iloc[-1]
-    linha = {"data_base": d, "data_pesquisa": ult["focus_data_pesquisa"], "ano_t0": ult["focus_data_pesquisa"].year}
-    linha.update({c.replace("focus_", ""): ult[c] for c in cols_focus})
-    exp.append(linha)
-expect = pd.DataFrame(exp).dropna(axis=1, how="all")  # o Focus ainda não publicava t4 nessas datas
-
-# ------------------------------------------------------------------ Mercado nas datas (custo de capital)
-# Gerado pelo 04b. Só o que era público antes da data-base:
-#   spread Baa − Treasury de 10 anos: média do mês anterior à data-base (FRED BAA e GS10);
-#   EMBI+ Brasil: último dia útil antes da data-base (Ipeadata). A série acabou em 30/07/2024: a data de
-#     fev/2025 usa esse último valor (o mais recente público na data);
-#   NTN-F: taxa de compra do prefixado com juros semestrais de vencimento mais longo ofertado no último dia
-#     útil antes da data-base (Tesouro Direto);
-#   receita no Brasil: nota geográfica do 20-F do exercício, como publicada pela 1ª vez.
-spread = pd.read_csv(
-    os.path.join(os.path.dirname(PLANILHA_COMPLETA), "spread_baa_mensal.csv"), parse_dates=["mes"]
-).set_index("mes")["spread_baa"]
-embi = pd.read_csv(os.path.join(os.path.dirname(PLANILHA_COMPLETA), "embi_diario.csv"), parse_dates=["data"]).set_index(
-    "data"
-)["embi_pb"]
-ntnf = pd.read_csv(
-    os.path.join(os.path.dirname(PLANILHA_COMPLETA), "ntnf_diario.csv"), parse_dates=["data", "vencimento"]
-)
-RECEITA_BRASIL = {2020: 42.9, 2021: 48.2, 2022: 44.2, 2023: 40.2, 2024: 43.7}  # % = 100 − % do exterior
-merc = []
-for _, r in datas.iterrows():
-    d = pd.Timestamp(r["data_base"])
-    mes_anterior = (d - pd.DateOffset(months=1)).to_period("M").to_timestamp()
-    e = embi[embi.index < d]
-    n = ntnf[ntnf["data"] == ntnf.loc[ntnf["data"] < d, "data"].max()].iloc[-1]  # vencimento mais longo
-    merc.append(
-        {
-            "data_base": r["data_base"],
-            "ntnf": n["taxa_compra"],
-            "vencimento_ntnf": n["vencimento"].date(),
-            "spread_baa": spread[spread.index <= mes_anterior].iloc[-1],
-            "embi": e.iloc[-1] / 100,
-            "data_embi": e.index[-1].date(),
-            "receita_brasil": RECEITA_BRASIL[r["exercicio_disponivel"]],
-        }
-    )
-mercado = pd.DataFrame(merc)
-
-# Retornos totais reais dos EUA em dezembro de cada ano (Shiller), para o prêmio maduro histórico.
-# Só até o último exercício usado: o notebook corta em cada data no ano anterior a ela.
-eua = pd.read_csv(os.path.join(os.path.dirname(PLANILHA_COMPLETA), "retornos_eua_dezembro.csv"))
-eua = eua[eua["ano"] <= max(EXERCICIOS_BASE)]
-
-# ------------------------------------------------------------------ cabeçalhos legíveis (nome + unidade)
-mercado = mercado.rename(
-    columns={
-        "data_base": "Data-base",
-        "ntnf": "NTN-F mais longa, véspera (% a.a.)",
-        "vencimento_ntnf": "Vencimento da NTN-F usada",
-        "spread_baa": "Spread Baa − Treasury 10 anos, mês anterior (%)",
-        "embi": "EMBI+ Brasil, véspera (%)",
-        "data_embi": "Data do EMBI usado",
-        "receita_brasil": "Receita no Brasil, último exercício (%)",
-    }
-)
-eua = eua.rename(
-    columns={
-        "ano": "Ano",
-        "acoes_tr_real": "Ações EUA: índice de retorno total real em dez",
-        "titulos_tr_real": "Títulos 10 anos EUA: índice de retorno total real em dez",
-    }
-)
-datas = datas.rename(
-    columns={
-        "data_base": "Data-base",
-        "exercicio_disponivel": "Último exercício publicado",
-        "data_divulgacao_dfp": "Divulgação da DFP",
-        "ggbr4_preco": "GGBR4 na data (R$)",
-        "acoes_circulacao": "Ações em circulação (mi)",
-        "valor_mercado": "Valor de mercado (R$ mi)",
-        "divida_liquida": "Dívida líquida (R$ mi)",
-    }
-)
-fund = fund.rename(
-    columns={
-        "exercicio": "Ano",
-        "data_divulgacao": "Divulgação da DFP",
-        "receita_liquida": "Receita líquida",
-        "cpv": "CPV",
-        "lucro_bruto": "Lucro bruto",
-        "ebit": "EBIT (com impairment)",
-        "impairment": "Impairment",
-        "ebit_ex_impairment": "EBIT sem impairment",
-        "da": "Depreciação e amortização",
-        "ebitda": "EBITDA",
-        "despesas_financeiras": "Despesas financeiras",
-        "lair": "Lucro antes do IR",
-        "ir_cs": "IR e CSLL",
-        "lucro_liquido": "Lucro líquido",
-        "lucro_controladores": "Lucro dos controladores",
-        "capex": "Capex",
-        "contas_receber": "Contas a receber",
-        "estoques": "Estoques",
-        "fornecedores": "Fornecedores",
-        "caixa_aplicacoes": "Caixa e aplicações",
-        "divida_bruta": "Dívida bruta (sem arrendamentos)",
-        "arrendamentos_total": "Arrendamentos (IFRS 16)",
-        "divida_liquida": "Dívida líquida (sem arrendamentos)",
-        "pl_total": "Patrimônio líquido",
-        "pl_nao_controladores": "PL de não controladores",
-        "acoes_circulacao": "Ações em circulação (mi)",
-    }
-)
-precos = precos.rename(
-    columns={
-        "data": "Data",
-        "ggbr4_nominal": "GGBR4 nominal (R$)",
-        "ggbr4_ajustado": "GGBR4 ajustada (R$)",
-        "ibov": "Ibovespa (pontos)",
-        "cdi_diario": "CDI (% ao dia)",
-    }
-)
-macro = macro.rename(
-    columns={
-        "ano": "Ano",
-        "pib_real_var": "PIB real (% a.a.)",
-        "ipca_ano": "IPCA (% a.a.)",
-        "cdi_ano": "CDI (% a.a.)",
-        "selic_meta_fim": "Selic meta em dez (% a.a.)",
-        "ptax_fim": "Dólar PTAX em dez (R$/US$)",
-    }
-)
-expect = expect.rename(
-    columns={"data_base": "Data-base", "data_pesquisa": "Pesquisa Focus usada", "ano_t0": "Ano t (ano da pesquisa)"}
-)
-nomes_focus = {"pib": "PIB", "ipca": "IPCA", "selic": "Selic"}
-expect = expect.rename(
-    columns=lambda c: c if "_t" not in c else f"{nomes_focus[c.split('_t')[0]]} ano t+{c.split('_t')[1]} (%)"
-)
-
-# ------------------------------------------------------------------ grava com formatação simples
-abas = {
-    "Datas-base": datas,
-    "Fundamentos": fund,
-    "Preços diários": precos,
-    "Macro anual": macro,
-    "Expectativas Focus": expect,
-    "Mercado nas datas": mercado,
-    "Retornos EUA (anual)": eua,
+# ---------------------------------------------------------------- cabeçalhos legíveis (nome e unidade)
+NOMES_DATAS = {
+    "data_base": "Data-base",
+    "exercicio_disponivel": "Último exercício publicado",
+    "data_divulgacao_dfp": "Divulgação da DFP",
+    "ggbr4_preco": "GGBR4 na data (R$)",
+    "acoes_circulacao": "Ações em circulação (mi)",
+    "valor_mercado": "Valor de mercado (R$ mi)",
+    "divida_liquida": "Dívida líquida (R$ mi)",
 }
-CAB_FUNDO = PatternFill("solid", fgColor="DCE6F1")
-CAB_FONTE = Font(bold=True, color="1F3864")
-CAB_ALIN = Alignment(wrap_text=True, horizontal="center", vertical="center")
-CAB_BORDA = Border(bottom=Side(style="thin", color="8EA9DB"))
+NOMES_FUNDAMENTOS = {
+    "exercicio": "Ano",
+    "data_divulgacao": "Divulgação da DFP",
+    "receita_liquida": "Receita líquida",
+    "cpv": "CPV",
+    "lucro_bruto": "Lucro bruto",
+    "ebit": "EBIT (com impairment)",
+    "impairment": "Impairment",
+    "ebit_ex_impairment": "EBIT sem impairment",
+    "da": "Depreciação e amortização",
+    "ebitda": "EBITDA",
+    "despesas_financeiras": "Despesas financeiras",
+    "lair": "Lucro antes do IR",
+    "ir_cs": "IR e CSLL",
+    "lucro_liquido": "Lucro líquido",
+    "lucro_controladores": "Lucro dos controladores",
+    "capex": "Capex",
+    "contas_receber": "Contas a receber",
+    "estoques": "Estoques",
+    "fornecedores": "Fornecedores",
+    "caixa_aplicacoes": "Caixa e aplicações",
+    "divida_bruta": "Dívida bruta (sem arrendamentos)",
+    "arrendamentos_total": "Arrendamentos (IFRS 16)",
+    "divida_liquida": "Dívida líquida (sem arrendamentos)",
+    "pl_total": "Patrimônio líquido",
+    "pl_nao_controladores": "PL de não controladores",
+    "acoes_circulacao": "Ações em circulação (mi)",
+    "receita_brasil": "Receita no Brasil (%)",
+}
+NOMES_ITENS = {"ano": "Ano", "item": "Item", "valor_r_mi": "Valor (R$ mi)", "fonte": "Fonte"}
+NOMES_PRECOS = {
+    "data": "Data",
+    "ggbr4_nominal": "GGBR4 nominal (R$)",
+    "ggbr4_ajustado": "GGBR4 ajustada (R$)",
+    "ibov": "Ibovespa (pontos)",
+    "cdi_diario": "CDI (% ao dia)",
+}
+NOMES_MACRO = {
+    "ano": "Ano",
+    "pib_real_var": "PIB real (% a.a.)",
+    "ipca_ano": "IPCA (% a.a.)",
+    "cdi_ano": "CDI (% a.a.)",
+    "selic_meta_fim": "Selic meta em dez (% a.a.)",
+    "ptax_fim": "Dólar PTAX em dez (R$/US$)",
+}
+NOMES_EXPECTATIVAS = {
+    "data_base": "Data-base",
+    "data_pesquisa": "Pesquisa Focus usada",
+    "ano_t0": "Ano t (ano da pesquisa)",
+}
+NOMES_INDICADORES_FOCUS = {"pib": "PIB", "ipca": "IPCA", "selic": "Selic"}
+NOMES_MERCADO = {
+    "data_base": "Data-base",
+    "ntnf": "NTN-F mais longa, véspera (% a.a.)",
+    "vencimento_ntnf": "Vencimento da NTN-F usada",
+    "spread_baa": "Spread Baa − Treasury 10 anos, mês anterior (%)",
+    "embi": "EMBI+ Brasil, véspera (%)",
+    "data_embi": "Data do EMBI usado",
+}
+NOMES_EUA = {
+    "ano": "Ano",
+    "acoes_tr_real": "Ações EUA: índice de retorno total real em dez",
+    "titulos_tr_real": "Títulos 10 anos EUA: índice de retorno total real em dez",
+}
+
+
+# ---------------------------------------------------------------- abas
+def fundamentos(base):
+    """Fundamentos anuais da Gerdau em R$ milhões, com a receita no Brasil (%) de cada exercício."""
+    anual = base["Fundamentos_anuais"]
+    anual = anual[anual["exercicio"].between(INICIO_HISTORICO, ULTIMO_EXERCICIO)]
+    tabela = anual[["exercicio", "dt_receb_primeira"]].rename(columns={"dt_receb_primeira": "data_divulgacao"})
+    for conta in CONTAS:
+        tabela[conta] = anual[conta] / MIL_POR_MILHAO
+    tabela["acoes_circulacao"] = anual["acoes_circulacao"] / ACOES_POR_MILHAO
+    tabela["data_divulgacao"] = pd.to_datetime(tabela["data_divulgacao"]).dt.date
+    receita_brasil = pd.read_csv(RECEITA_BRASIL).set_index("ano")["receita_brasil_pct"]
+    tabela["receita_brasil"] = tabela["exercicio"].map(receita_brasil)
+    return tabela
+
+
+def itens_extraordinarios():
+    """Ganhos (+) e perdas (−) que não se repetem, por exercício, digitados do 20-F com a fonte de cada um."""
+    itens = pd.read_csv(ITENS_EXTRAORDINARIOS)
+    return itens[itens["ano"].between(INICIO_HISTORICO, ULTIMO_EXERCICIO)]
+
+
+def precos_diarios(base):
+    """Todo dia útil da série do CDI desde o início do histórico, com GGBR4 e Ibovespa nos pregões com preço.
+    Nos dias úteis sem preço no Yahoo as células de preço ficam vazias; nada é preenchido."""
+    precos = base["Precos_diarios"]
+    precos = precos.loc[precos["pregao_b3"] == 1, ["data", "ggbr4_fech_nominal", "ggbr4_ajust", "ibov"]]
+    cdi = base["Macro_diario"][["data", "cdi_ad"]].dropna()
+    diario = precos.merge(cdi, on="data", how="outer").sort_values("data")
+    diario = diario[diario["data"] >= f"{INICIO_HISTORICO}-01-01"].reset_index(drop=True)
+    return diario.rename(
+        columns={"ggbr4_fech_nominal": "ggbr4_nominal", "ggbr4_ajust": "ggbr4_ajustado", "cdi_ad": "cdi_diario"}
+    )
+
+
+def datas_base(fund, precos):
+    """Data-base = 1º pregão (com GGBR4 e Ibovespa) estritamente depois da 1ª entrega da DFP na CVM."""
+    com_preco = precos.dropna(subset=["ggbr4_nominal", "ibov"]).set_index("data")
+    pregoes = com_preco.index
+    linhas = []
+    for exercicio in EXERCICIOS_BASE:
+        ano = fund[fund["exercicio"] == exercicio].iloc[0]
+        data_base = primeiro_pregao_apos(pregoes, ano["data_divulgacao"])
+        preco = com_preco.loc[data_base, "ggbr4_nominal"]
+        linhas.append(
+            {
+                "data_base": data_base.date(),
+                "exercicio_disponivel": exercicio,
+                "data_divulgacao_dfp": ano["data_divulgacao"],
+                "ggbr4_preco": preco,
+                "acoes_circulacao": ano["acoes_circulacao"],
+                "valor_mercado": preco * ano["acoes_circulacao"],
+                "divida_liquida": ano["divida_liquida"],
+            }
+        )
+    return pd.DataFrame(linhas)
+
+
+def macro_anual(base):
+    """PIB, IPCA, CDI, Selic e câmbio por ano, no período do histórico."""
+    anual = base["Macro_anual"]
+    anual = anual[anual["ano"].between(INICIO_HISTORICO, ULTIMO_EXERCICIO)]
+    return anual[list(NOMES_MACRO)]
+
+
+def nome_coluna_focus(coluna):
+    """pib_t1 vira "PIB ano t+1 (%)"; as demais colunas ficam como estão."""
+    if "_t" not in coluna:
+        return coluna
+    indicador, anos = coluna.split("_t")
+    return f"{NOMES_INDICADORES_FOCUS[indicador]} ano t+{anos} (%)"
+
+
+def expectativas_focus(base, datas):
+    """Última pesquisa mensal do Focus publicada antes de cada data-base; t0 é o ano da pesquisa."""
+    mensal = base["Macro_mensal"].copy()
+    mensal["focus_data_pesquisa"] = pd.to_datetime(mensal["focus_data_pesquisa"]).dt.date
+    colunas = [coluna for coluna in mensal.columns if coluna.startswith(FOCUS_NO_MODELO)]
+    linhas = []
+    for data_base in datas["data_base"]:
+        anteriores = mensal[mensal["focus_data_pesquisa"] < data_base].sort_values("focus_data_pesquisa")
+        ultima = anteriores.iloc[-1]
+        linha = {
+            "data_base": data_base,
+            "data_pesquisa": ultima["focus_data_pesquisa"],
+            "ano_t0": ultima["focus_data_pesquisa"].year,
+        }
+        linha.update({coluna.replace("focus_", ""): ultima[coluna] for coluna in colunas})
+        linhas.append(linha)
+    # O Focus ainda não publicava t+4 nessas datas; a coluna vazia sai.
+    return pd.DataFrame(linhas).dropna(axis=1, how="all")
+
+
+def mercado_nas_datas(datas):
+    """Só o que era público antes de cada data-base:
+    spread Baa menos Treasury de 10 anos, média do mês anterior (FRED);
+    EMBI+ Brasil do último dia útil antes da data (Ipeadata). A série acabou em 30/07/2024, e a data de fev/2025
+    usa esse último valor, o mais recente público na data;
+    NTN-F de vencimento mais longo ofertada no último dia útil antes da data, pela taxa de compra (Tesouro Direto)."""
+    spread = ler_tratado("spread_baa_mensal.csv", parse_dates=["mes"]).set_index("mes")["spread_baa"]
+    embi = ler_tratado("embi_diario.csv", parse_dates=["data"]).set_index("data")["embi_pb"]
+    ntnf = ler_tratado("ntnf_diario.csv", parse_dates=["data", "vencimento"])
+    linhas = []
+    for data_base in datas["data_base"]:
+        dia = pd.Timestamp(data_base)
+        mes_anterior = (dia - pd.DateOffset(months=1)).to_period("M").to_timestamp()
+        embi_antes = embi[embi.index < dia]
+        vespera_ntnf = ntnf.loc[ntnf["data"] < dia, "data"].max()
+        mais_longa = ntnf[ntnf["data"] == vespera_ntnf].iloc[-1]  # a tabela vem ordenada por vencimento
+        linhas.append(
+            {
+                "data_base": data_base,
+                "ntnf": mais_longa["taxa_compra"],
+                "vencimento_ntnf": mais_longa["vencimento"].date(),
+                "spread_baa": spread[spread.index <= mes_anterior].iloc[-1],
+                "embi": embi_antes.iloc[-1] / 100,  # pontos-base para %
+                "data_embi": embi_antes.index[-1].date(),
+            }
+        )
+    return pd.DataFrame(linhas)
+
+
+def retornos_eua():
+    """Retornos totais reais dos EUA em dezembro (Shiller), até o último exercício; o notebook corta cada data
+    no ano anterior a ela."""
+    dezembros = ler_tratado("retornos_eua_dezembro.csv")
+    return dezembros[dezembros["ano"] <= ULTIMO_EXERCICIO]
+
+# ---------------------------------------------------------------- gravação
+CABECALHO_FUNDO = PatternFill("solid", fgColor="DCE6F1")
+CABECALHO_FONTE = Font(bold=True, color="1F3864")
+CABECALHO_ALINHAMENTO = Alignment(wrap_text=True, horizontal="center", vertical="center")
+CABECALHO_BORDA = Border(bottom=Side(style="thin", color="8EA9DB"))
 CENTRO = Alignment(horizontal="center")
+ALTURA_CABECALHO, LARGURA_COLUNA = 36, 15
 
 
-def formato(col, serie):
+def formato(coluna, serie):
     """Formato de exibição pela natureza da coluna."""
     if len(serie) and hasattr(serie.iloc[0], "year"):
         return "dd/mm/yyyy"
-    if col.startswith("Ano") or col == "Último exercício publicado":
+    if coluna.startswith("Ano") or coluna == "Último exercício publicado":
         return "0"
-    if "(R$)" in col or "(R$/US$)" in col:
+    if "(R$)" in coluna or "(R$/US$)" in coluna:
         return "#,##0.00"
-    if "ao dia" in col:
+    if "ao dia" in coluna:
         return "0.0000"
-    if "(%" in col:
+    if "(%" in coluna:
         return "0.00"
     return "#,##0"  # R$ milhões, pontos do Ibovespa, milhões de ações
 
 
-with pd.ExcelWriter(PLANILHA, engine="openpyxl") as w:
-    for nome, df in abas.items():
-        df.to_excel(w, sheet_name=nome, index=False)
-        ws = w.sheets[nome]
-        ws.row_dimensions[1].height = 36
-        for i, col in enumerate(df.columns, 1):
-            cab = ws.cell(1, i)
-            cab.fill, cab.font, cab.alignment, cab.border = CAB_FUNDO, CAB_FONTE, CAB_ALIN, CAB_BORDA
-            ws.column_dimensions[cab.column_letter].width = 15
-            fmt = formato(col, df[col])
-            for (cel,) in ws.iter_rows(min_row=2, min_col=i, max_col=i):
-                cel.number_format = fmt
-                cel.alignment = CENTRO
-for nome, df in abas.items():
-    print(f"{nome:20s} {df.shape}")
-print(f"\nGravado: {PLANILHA} ({os.path.getsize(PLANILHA) / 1e6:.2f} MB)")
+def gravar(abas):
+    """Grava as abas com cabeçalho destacado e formato de número por coluna."""
+    with pd.ExcelWriter(PLANILHA, engine="openpyxl") as planilha:
+        for nome, tabela in abas.items():
+            tabela.to_excel(planilha, sheet_name=nome, index=False)
+            folha = planilha.sheets[nome]
+            folha.row_dimensions[1].height = ALTURA_CABECALHO
+            for posicao, coluna in enumerate(tabela.columns, 1):
+                cabecalho = folha.cell(1, posicao)
+                cabecalho.fill, cabecalho.font = CABECALHO_FUNDO, CABECALHO_FONTE
+                cabecalho.alignment, cabecalho.border = CABECALHO_ALINHAMENTO, CABECALHO_BORDA
+                folha.column_dimensions[cabecalho.column_letter].width = LARGURA_COLUNA
+                numero = formato(coluna, tabela[coluna])
+                for (celula,) in folha.iter_rows(min_row=2, min_col=posicao, max_col=posicao):
+                    celula.number_format = numero
+                    celula.alignment = CENTRO
+
+
+def main():
+    base = pd.read_excel(PLANILHA_COMPLETA, sheet_name=None)
+    fund = fundamentos(base)
+    precos = precos_diarios(base)
+    datas = datas_base(fund, precos)
+    precos["data"] = precos["data"].dt.date
+    expectativas = expectativas_focus(base, datas).rename(columns=NOMES_EXPECTATIVAS).rename(columns=nome_coluna_focus)
+    abas = {
+        "Datas-base": datas.rename(columns=NOMES_DATAS),
+        "Fundamentos": fund.rename(columns=NOMES_FUNDAMENTOS),
+        "Itens extraordinários": itens_extraordinarios().rename(columns=NOMES_ITENS),
+        "Preços diários": precos.rename(columns=NOMES_PRECOS),
+        "Macro anual": macro_anual(base).rename(columns=NOMES_MACRO),
+        "Expectativas Focus": expectativas,
+        "Mercado nas datas": mercado_nas_datas(datas).rename(columns=NOMES_MERCADO),
+        "Retornos EUA (anual)": retornos_eua().rename(columns=NOMES_EUA),
+    }
+    gravar(abas)
+    for nome, tabela in abas.items():
+        print(f"{nome:22s} {tabela.shape}")
+    print(f"\nGravado: {PLANILHA} ({os.path.getsize(PLANILHA) / 1e6:.2f} MB)")
+
+
+if __name__ == "__main__":
+    main()

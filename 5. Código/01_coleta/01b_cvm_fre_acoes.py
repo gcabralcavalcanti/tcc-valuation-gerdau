@@ -1,66 +1,70 @@
 """
-01b — CVM Dados Abertos: Formulário de Referência (FRE) -> histórico de ações (total e tesouraria).
+01b. CVM Dados Abertos: Formulário de Referência (FRE), histórico de ações totais e em tesouraria.
 
-Por quê: o arquivo "composicao_capital" da DFP/ITR só existe a partir de 2020 nos dados abertos.
-Para 2009–2019 usamos o FRE (disponível desde 2010), que traz:
-  - capital_social           : quantidade de ações ON/PN do capital integralizado e data de aprovação
-  - valor_mobiliario_tesouraria_movimentacao : saldo final de ações em tesouraria por exercício social
-  - distribuicao_capital     : ações em circulação (free float, conceito de mercado) na data do FRE
-Baixa fre_cia_aberta_AAAA.zip (2010–ano corrente) em raw/cvm/fre/ e extrai as linhas de
-Gerdau S.A. (CNPJ 33.611.500/0001-19) e dos pares (CNPJs do cadastro, ver cvm_entidades.csv).
+A composição do capital da DFP e do ITR só existe nos dados abertos a partir de 2020. Para os anos anteriores
+usa-se o FRE, publicado desde 2010, de onde saem três tabelas:
+  capital_social                             ações ON e PN do capital integralizado e data de aprovação
+  valor_mobiliario_tesouraria_movimentacao   saldo de ações em tesouraria por exercício social
+  distribuicao_capital                       ações em circulação no mercado na data do formulário
 
-Saídas (Tabelas intermediárias (CSV)/): cvm_fre_capital_social.csv, cvm_fre_tesouraria_mov.csv,
-cvm_fre_distribuicao_capital.csv
-Uso:  python -I 01b_cvm_fre_acoes.py [--forcar]   (rodar depois do 01_cvm_dfp_itr.py)
+Depende do 01: os CNPJs da Gerdau e dos pares vêm de cvm_entidades.csv.
+Saídas em "Tabelas intermediárias (CSV)/": cvm_fre_capital_social.csv, cvm_fre_tesouraria_mov.csv e
+cvm_fre_distribuicao_capital.csv.
+Uso: python 01b_cvm_fre_acoes.py [--forcar]
 """
 
 import datetime as dt
-import io
 import os
-import site
-import sys
 import zipfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # pasta dos scripts (código próprio)
-sys.path.append(site.getusersitepackages())  # pacotes instalados com pip --user (o -I os desativa)
-import pandas as pd  # noqa: E402
-from _comum import baixar, pasta_raw, pasta_tratados  # noqa: E402
+import pandas as pd
+from _comum import URL_CVM_FRE, baixar, caminho_tratado, ler_csv_do_zip, ler_tratado, pasta_raw
 
-FORCAR = "--forcar" in sys.argv
-BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/FRE/DADOS"
-RAW = pasta_raw(os.path.join("cvm", "fre"))
-OUT = pasta_tratados()
-ent = pd.read_csv(os.path.join(OUT, "cvm_entidades.csv"))
-CNPJS = dict(zip(ent["CNPJ_CIA"], ent["EMPRESA"], strict=True))
-ARQS = {"capital_social": [], "valor_mobiliario_tesouraria_movimentacao": [], "distribuicao_capital": []}
+PASTA_FRE = pasta_raw(os.path.join("cvm", "fre"))
+PRIMEIRO_ANO_FRE = 2010
 
-for ano in range(2010, dt.date.today().year + 1):
-    nome = f"fre_cia_aberta_{ano}.zip"
-    arq = os.path.join(RAW, nome)
-    url = f"{BASE}/{nome}"
-    if not baixar(url, arq, "CVM FRE", forcar=FORCAR or ano == dt.date.today().year and not os.path.exists(arq)):
-        continue
-    z = zipfile.ZipFile(arq)
-    for chave in ARQS:
-        n = f"fre_cia_aberta_{chave}_{ano}.csv"
-        if n not in z.namelist():
-            continue
-        with z.open(n) as f:
-            d = pd.read_csv(io.TextIOWrapper(f, encoding="latin-1"), sep=";", dtype=str)
-        d = d[d["CNPJ_Companhia"].isin(CNPJS)].copy()
-        d["EMPRESA"] = d["CNPJ_Companhia"].map(CNPJS)
-        d["ARQUIVO_ZIP"] = nome
-        d["URL_ZIP"] = url
-        ARQS[chave].append(d)
-    print(f"{nome}: lido")
-
-saidas = {
+# Tabela do FRE: arquivo de saída
+TABELAS = {
     "capital_social": "cvm_fre_capital_social.csv",
     "valor_mobiliario_tesouraria_movimentacao": "cvm_fre_tesouraria_mov.csv",
     "distribuicao_capital": "cvm_fre_distribuicao_capital.csv",
 }
-for chave, lst in ARQS.items():
-    if lst:
-        d = pd.concat(lst, ignore_index=True)
-        d.to_csv(os.path.join(OUT, saidas[chave]), index=False)
-        print(saidas[chave], len(d), "linhas")
+
+
+def ler_fre(ano, cnpjs):
+    """Baixa o FRE do ano e devolve, por tabela, as linhas das empresas; None se o zip não existir."""
+    nome_zip = f"fre_cia_aberta_{ano}.zip"
+    arquivo = os.path.join(PASTA_FRE, nome_zip)
+    url = f"{URL_CVM_FRE}{nome_zip}"
+    if not baixar(url, arquivo, "CVM FRE"):
+        return None
+    lidas = {}
+    with zipfile.ZipFile(arquivo) as conteudo:
+        for tabela in TABELAS:
+            nome = f"fre_cia_aberta_{tabela}_{ano}.csv"
+            if nome in conteudo.namelist():
+                linhas = ler_csv_do_zip(conteudo, nome)
+                linhas = linhas[linhas["CNPJ_Companhia"].isin(cnpjs)].copy()
+                lidas[tabela] = linhas.assign(
+                    EMPRESA=linhas["CNPJ_Companhia"].map(cnpjs), ARQUIVO_ZIP=nome_zip, URL_ZIP=url
+                )
+    print(f"{nome_zip}: lido")
+    return lidas
+
+
+def main():
+    entidades = ler_tratado("cvm_entidades.csv")
+    cnpjs = dict(zip(entidades["CNPJ_CIA"], entidades["EMPRESA"], strict=True))
+    acumulado = {tabela: [] for tabela in TABELAS}
+    for ano in range(PRIMEIRO_ANO_FRE, dt.date.today().year + 1):
+        for tabela, linhas in (ler_fre(ano, cnpjs) or {}).items():
+            acumulado[tabela].append(linhas)
+    for tabela, partes in acumulado.items():
+        if partes:
+            juntas = pd.concat(partes, ignore_index=True)
+            juntas.to_csv(caminho_tratado(TABELAS[tabela]), index=False)
+            print(TABELAS[tabela], len(juntas), "linhas")
+
+
+if __name__ == "__main__":
+    main()

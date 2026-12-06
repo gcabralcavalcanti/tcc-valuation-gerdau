@@ -10,7 +10,8 @@ perpetuidade) gera desvios sistemáticos entre valor justo e preço, ligados à 
 
 | Caminho | O que é |
 |---|---|
-| `4. Dados Gerdau/Database Valuation Gerdau.xlsx` | Todos os dados do modelo: datas-base, fundamentos anuais (CVM), preços diários, macro e expectativas Focus |
+| `4. Dados Gerdau/Database Valuation Gerdau.xlsx` | Todos os dados do modelo: datas-base, fundamentos anuais (CVM), itens extraordinários, preços diários, macro e expectativas Focus |
+| `4. Dados Gerdau/Entradas manuais (20-F)/` | Números lidos à mão nos relatórios 20-F (itens extraordinários e receita no Brasil), com a fonte de cada um |
 | `5. Código/03_modelo/Modelo FCD Gerdau.ipynb` | Modelo FCFF/WACC nas 5 datas-base, com beta por regressão e janelas de 3, 5 e 10 anos |
 | `5. Código/01_coleta/` | Scripts que baixam os dados públicos (CVM, Yahoo Finance, BCB, FRED) e montam a planilha |
 
@@ -23,4 +24,4 @@ Ele lê a planilha deste link:
 https://raw.githubusercontent.com/gcabralcavalcanti/tcc-valuation-gerdau/main/4.%20Dados%20Gerdau/Database%20Valuation%20Gerdau.xlsx
 ```
 
-Para refazer a planilha a partir das fontes: `python -I "5. Código/01_coleta/00_rodar_tudo.py"` (os arquivos da CVM somam ~700 MB).
+Para refazer a planilha a partir das fontes: `python "5. Código/01_coleta/00_rodar_tudo.py"` (os arquivos da CVM somam ~700 MB).

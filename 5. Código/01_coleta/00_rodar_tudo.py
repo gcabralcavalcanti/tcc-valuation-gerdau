@@ -1,15 +1,14 @@
 """
-00 — Roda toda a coleta e a montagem da planilha, na ordem certa.
-Cada etapa é chamada com "python -I" (modo isolado: não importa código da pasta corrente nem
-das pastas de dados baixados). Uso:  python -I 00_rodar_tudo.py [--forcar]
---forcar  rebaixa os arquivos já existentes (atualização completa).
+00. Roda a coleta e a montagem da planilha, na ordem certa.
+
+Uso: python 00_rodar_tudo.py [--forcar]   (--forcar baixa de novo os arquivos que já existem)
 """
 
 import os
 import subprocess
 import sys
 
-AQUI = os.path.dirname(os.path.abspath(__file__))
+PASTA = os.path.dirname(os.path.abspath(__file__))
 ETAPAS = [
     "01_cvm_dfp_itr.py",
     "01b_cvm_fre_acoes.py",
@@ -21,10 +20,17 @@ ETAPAS = [
     "06_montar_planilha.py",
     "07_planilha_enxuta.py",
 ]
-extra = [a for a in sys.argv[1:] if a == "--forcar"]
-for e in ETAPAS:
-    print(f"\n===== {e} =====", flush=True)
-    r = subprocess.run([sys.executable, "-I", os.path.join(AQUI, e)] + extra, cwd=AQUI)
-    if r.returncode != 0:
-        sys.exit(f"Falhou: {e}")
-print("\nConcluído.")
+
+
+def main():
+    opcoes = [argumento for argumento in sys.argv[1:] if argumento == "--forcar"]
+    for etapa in ETAPAS:
+        print(f"\n===== {etapa} =====", flush=True)
+        resultado = subprocess.run([sys.executable, os.path.join(PASTA, etapa), *opcoes], cwd=PASTA)
+        if resultado.returncode != 0:
+            sys.exit(f"Falhou: {etapa}")
+    print("\nConcluído.")
+
+
+if __name__ == "__main__":
+    main()
