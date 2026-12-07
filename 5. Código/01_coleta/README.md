@@ -28,12 +28,12 @@ Ou etapa por etapa, nesta ordem (o 01b lê os CNPJs que o 01 grava):
 | 01 | `01_cvm_dfp_itr.py` | Cadastro CVM (acha CSN e Usiminas pelo nome), zips da DFP (2010 ao ano passado) e do ITR (2011 ao ano corrente). Extrai BPA/BPP/DRE/DFC consolidados, composição do capital e as datas de entrega (`DT_RECEB`) de Gerdau, CSN e Usiminas | `Downloads originais (raw)/cvm/`, `Tabelas intermediárias (CSV)/cvm_*` |
 | 01b | `01b_cvm_fre_acoes.py` | Formulário de Referência de 2010 ao ano corrente: capital social e ações em tesouraria (a composição do capital da DFP/ITR só existe a partir de 2020). Depende do 01 | `Downloads originais (raw)/cvm/fre/`, `Tabelas intermediárias (CSV)/cvm_fre_*` |
 | 02 | `02_precos_yfinance.py` | Preços diários 2005–hoje (GGBR4, GGBR3, ^BVSP, CSNA3, USIM5), proventos e desdobramentos | `Downloads originais (raw)/yfinance/` |
-| 03 | `03_bcb_sgs_focus.py` | BCB-SGS (CDI 12, Selic 11, meta Selic 432, PTAX 1, IPCA 433, IBC-Br 24363, PIB 7326) em blocos de 5 anos; Focus anual (PIB, IPCA, Câmbio, Selic) | `Downloads originais (raw)/bcb/`, `Tabelas intermediárias (CSV)/focus_mensal.csv` |
+| 03 | `03_bcb_sgs_focus.py` | BCB-SGS (CDI 12, Selic 11, meta Selic 432, PTAX 1, IPCA 433, IBC-Br 24363, PIB 7326) em blocos de 5 anos; Focus anual (PIB, IPCA, Câmbio, Selic) | `Downloads originais (raw)/bcb/`, `Tabelas intermediárias (CSV)/focus_mensal.csv` e `focus_semanal.csv` |
 | 04 | `04_fred_setor.py` | FRED: PPIs do aço (WPU101, WPU1017, WPU101704, WPU101703, …), sucata, minério de ferro | `Downloads originais (raw)/fred/` |
-| 04b | `04b_mercado_custo_capital.py` | FRED (Baa e Treasury de 10 anos), Ipeadata (EMBI+ Brasil, até 30/07/2024), Tesouro Direto (NTN-F) e Shiller (retornos totais reais dos EUA desde 1871): taxa livre, custo da dívida e prêmio de risco | `Downloads originais (raw)/fred/`, `ipeadata/`, `tesouro/`, `shiller/`; `Tabelas intermediárias (CSV)/spread_baa_mensal.csv`, `embi_diario.csv`, `ntnf_diario.csv`, `retornos_eua_dezembro.csv` |
+| 04b | `04b_mercado_custo_capital.py` | FRED (Baa e Treasury de 10 anos), Banco Central da República Dominicana (EMBI Global Diversified do Brasil, J.P. Morgan), Ipeadata (EMBI+ Brasil, até 30/07/2024, para comparação), Tesouro Direto (NTN-F) e Shiller (retornos totais reais dos EUA desde 1871): taxa livre, custo da dívida e prêmio de risco | `Downloads originais (raw)/fred/`, `bancentral_do/`, `ipeadata/`, `tesouro/`, `shiller/`; `Tabelas intermediárias (CSV)/spread_baa_mensal.csv`, `embi_gd_diario.csv`, `embi_diario.csv`, `ntnf_diario.csv`, `retornos_eua_dezembro.csv` |
 | 05 | `05_fundamentos_cvm.py` | Mapeia as contas CVM em variáveis do modelo; painel anual (2009–2025) e trimestral (2010T1–último ITR, com LTM); ações em circulação; validação | `Tabelas intermediárias (CSV)/fundamentos_*.csv`, `Tabelas intermediárias (CSV)/validacao_anual.txt` |
 | 06 | `06_montar_planilha.py` | Monta a base completa (trimestral, pares, setor) | `Tabelas intermediárias (CSV)/Base completa (arquivo).xlsx` |
-| 07 | `07_planilha_enxuta.py` | Monta a planilha do modelo (5 datas-base, 8 abas), com os dados digitados de `Entradas manuais (20-F)/` | `Database Valuation Gerdau.xlsx` |
+| 07 | `07_planilha_enxuta.py` | Monta a planilha do modelo (5 datas-base, 9 abas), com os dados digitados de `Entradas manuais/` | `Database Valuation Gerdau.xlsx` |
 
 `_comum.py` tem os caminhos, os identificadores da Gerdau, os endereços das fontes, a função de download e o registro
 de proveniência.
@@ -43,10 +43,11 @@ de proveniência.
 - Os arquivos baixados ficam em `4. Dados Gerdau/Downloads originais (raw)/<fonte>/`, separados dos scripts.
 - Cada download é registrado em `Downloads originais (raw)/_proveniencia.csv` (fonte, URL, arquivo, data/hora da coleta).
 - `Tabelas intermediárias (CSV)/` guarda os extratos filtrados e painéis intermediários (CSV) que alimentam a planilha.
-- `Entradas manuais (20-F)/` guarda os números que não têm fonte em dados abertos e foram digitados à mão, cada linha
+- `Entradas manuais/` guarda os números que não têm fonte em dados abertos e foram digitados à mão, cada linha
   com a sua fonte: `itens_extraordinarios.csv` (ganhos e perdas não recorrentes do resultado operacional, do release de
-  resultados do 4º trimestre, publicado no dia da DFP) e `receita_brasil.csv` (parcela da receita obtida no Brasil, pela
-  nota geográfica do formulário 20-F).
+  resultados do 4º trimestre, publicado no dia da DFP), `receita_brasil.csv` (parcela da receita obtida no Brasil, pela
+  nota de informações por área geográfica da DFP) e `tarifas_e_aliquotas.csv` (alíquota nominal de IR e CSLL, pela lei,
+  e tarifa da B3 por operação, pela tabela da B3).
 
 ## Entidade
 

@@ -2,16 +2,18 @@
 04b. Séries de mercado para o custo de capital: taxa livre de risco, custo da dívida e prêmio de risco.
 
   FRED BAA     rendimento dos títulos corporativos Baa da Moody's (% a.a., mensal), a classe de rating da
-               Gerdau (grau de investimento, BBB-/Baa nos 20-F de 2020 a 2024)
+               Gerdau (grau de investimento pela maioria das três agências em todas as datas-base)
   FRED GS10    Treasury de 10 anos dos EUA (% a.a., mensal), base do spread BAA menos GS10
-  Ipeadata     EMBI+ Brasil (JPM366_EMBI366, pontos-base, diário), o spread de default do país
+  BCRD         EMBI Global Diversified do Brasil (J.P. Morgan, % diário, desde 2007), o spread de default do
+               país; o Banco Central da República Dominicana publica a série de todos os países da América Latina
+  Ipeadata     EMBI+ Brasil (JPM366_EMBI366, pontos-base, diário), interrompido em 30/07/2024; fica para comparação
   Tesouro      taxas diárias do Tesouro Direto (Tesouro Transparente); usa-se a NTN-F (Tesouro Prefixado com
                Juros Semestrais), o prefixado mais longo do governo, como base da taxa livre de risco
   Shiller      ie_data.xls (shillerdata.com): índices mensais de retorno total real do S&P Composite e dos
                títulos de 10 anos dos EUA desde 1871, para o prêmio de risco histórico calculado no notebook
 
-Saídas: os arquivos baixados em "Downloads originais (raw)/" (fred/, ipeadata/, tesouro/, shiller/) e, em
-"Tabelas intermediárias (CSV)/", spread_baa_mensal.csv, embi_diario.csv, ntnf_diario.csv e
+Saídas: os arquivos baixados em "Downloads originais (raw)/" (fred/, bancentral_do/, ipeadata/, tesouro/, shiller/) e,
+em "Tabelas intermediárias (CSV)/", spread_baa_mensal.csv, embi_gd_diario.csv, embi_diario.csv, ntnf_diario.csv e
 retornos_eua_dezembro.csv.
 Uso: python 04b_mercado_custo_capital.py [--forcar]
 """
@@ -30,10 +32,14 @@ SERIES_SPREAD = {
     "GS10": "Treasury de 10 anos dos EUA, média mensal (% a.a.)",
 }
 URL_EMBI = "http://www.ipeadata.gov.br/api/odata4/ValoresSerie(SERCODIGO='JPM366_EMBI366')"
+URL_EMBI_GD = (
+    "https://cdn.bancentral.gov.do/documents/entorno-internacional/documents/Serie_Historica_Spread_del_EMBI.xlsx"
+)
 URL_TESOURO = (
     "https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3/"
     "resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/precotaxatesourodireto.csv"
 )
+EXCEL_DIA_ZERO = pd.Timestamp("1899-12-30")
 TITULO_NTNF = "Tesouro Prefixado com Juros Semestrais"
 URL_SHILLER = "https://shillerdata.com/"
 
@@ -70,6 +76,22 @@ def embi_brasil():
     with open(arquivo, encoding="utf-8") as conteudo:
         valores = pd.DataFrame(json.load(conteudo)["value"])
     embi = pd.DataFrame({"data": pd.to_datetime(valores["VALDATA"].str[:10]), "embi_pb": valores["VALVALOR"]})
+    return embi.dropna().sort_values("data")
+
+
+def embi_global_diversificado():
+    """EMBI Global Diversified do Brasil (J.P. Morgan), diário, em pontos-base, pela série que o Banco Central da
+    República Dominicana publica (o EMBI+ do Ipeadata parou em 30/07/2024)."""
+    arquivo = os.path.join(pasta_raw("bancentral_do"), "spread_embi.xlsx")
+    baixar_ou_parar(URL_EMBI_GD, arquivo, "Banco Central da República Dominicana", "EMBI Global Diversified, % diário")
+    tabela = pd.read_excel(arquivo, header=1)
+    # Se a data vier como número de série do Excel (dias desde 30/12/1899), converte-se
+    datas = tabela["Fecha"].map(
+        lambda valor: EXCEL_DIA_ZERO + pd.Timedelta(days=valor)
+        if isinstance(valor, (int, float))
+        else pd.to_datetime(valor, errors="coerce")
+    )
+    embi = pd.DataFrame({"data": datas, "embi_pb": pd.to_numeric(tabela["Brasil"], errors="coerce") * 100})
     return embi.dropna().sort_values("data")
 
 
@@ -116,8 +138,9 @@ def retornos_eua_dezembro():
 def main():
     spread = spread_baa()
     spread.to_csv(caminho_tratado("spread_baa_mensal.csv"))
-    embi = embi_brasil()
-    embi.to_csv(caminho_tratado("embi_diario.csv"), index=False)
+    embi = embi_global_diversificado()
+    embi.to_csv(caminho_tratado("embi_gd_diario.csv"), index=False)
+    embi_brasil().to_csv(caminho_tratado("embi_diario.csv"), index=False)
     ntnf = ntnf_diario()
     ntnf.to_csv(caminho_tratado("ntnf_diario.csv"), index=False)
     dezembros = retornos_eua_dezembro()

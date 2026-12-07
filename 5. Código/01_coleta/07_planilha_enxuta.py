@@ -9,11 +9,12 @@ notebook lê. Ela tem o necessário para o FCD em 5 datas-base, uma logo após a
   Preços diários         todo dia útil desde 2009: GGBR4 e Ibovespa (vazios nos dias sem preço) e CDI
   Macro anual            PIB, IPCA, CDI, Selic e câmbio
   Expectativas Focus     mediana do Focus disponível em cada data-base (PIB, IPCA, Selic)
-  Mercado nas datas      NTN-F mais longa, spread de crédito Baa e EMBI+ Brasil (taxa livre, custo da dívida e
+  Mercado nas datas      NTN-F mais longa, spread de crédito Baa e EMBI Brasil (taxa livre, custo da dívida e
                          risco-país)
   Retornos EUA (anual)   retornos totais reais de ações e títulos de 10 anos dos EUA (prêmio histórico, Shiller)
+  Tarifas e alíquotas    alíquota nominal de IR e CSLL e tarifa da B3 por operação, com a fonte de cada uma
 
-Lê a base completa do 06, as tabelas do 04b e as entradas manuais (20-F e releases de resultados); não baixa nada.
+Lê a base completa do 06, as tabelas do 04b e as entradas manuais (releases de resultados e notas da DFP); não baixa nada.
 Os cabeçalhos trazem nome legível e unidade. Valores monetários em R$ milhões; ações em milhões.
 Uso: python 07_planilha_enxuta.py
 """
@@ -23,10 +24,12 @@ import os
 import pandas as pd
 from _comum import (
     EXERCICIOS_BASE,
+    FOCUS_INDICADORES,
     ITENS_EXTRAORDINARIOS,
     PLANILHA,
     PLANILHA_COMPLETA,
     RECEITA_BRASIL,
+    TARIFAS_E_ALIQUOTAS,
     ler_tratado,
     primeiro_pregao_apos,
 )
@@ -123,6 +126,7 @@ NOMES_MACRO = {
 NOMES_EXPECTATIVAS = {
     "data_base": "Data-base",
     "data_pesquisa": "Pesquisa Focus usada",
+    "data_publicacao": "Relatório Focus publicado em",
     "ano_t0": "Ano t (ano da pesquisa)",
 }
 NOMES_INDICADORES_FOCUS = {"pib": "PIB", "ipca": "IPCA", "selic": "Selic"}
@@ -131,8 +135,10 @@ NOMES_MERCADO = {
     "ntnf": "NTN-F mais longa, véspera (% a.a.)",
     "vencimento_ntnf": "Vencimento da NTN-F usada",
     "spread_baa": "Spread Baa − Treasury 10 anos, mês anterior (%)",
-    "embi": "EMBI+ Brasil, véspera (%)",
+    "embi": "EMBI Global Diversified Brasil, véspera (%)",
     "data_embi": "Data do EMBI usado",
+    "embi_mais": "EMBI+ Brasil (Ipeadata), véspera (%)",
+    "data_embi_mais": "Data do EMBI+ usado",
 }
 NOMES_EUA = {
     "ano": "Ano",
@@ -214,40 +220,56 @@ def nome_coluna_focus(coluna):
     return f"{NOMES_INDICADORES_FOCUS[indicador]} ano t+{anos} (%)"
 
 
-def expectativas_focus(base, datas):
-    """Última pesquisa mensal do Focus publicada antes de cada data-base; t0 é o ano da pesquisa."""
-    mensal = base["Macro_mensal"].copy()
-    mensal["focus_data_pesquisa"] = pd.to_datetime(mensal["focus_data_pesquisa"]).dt.date
-    colunas = [coluna for coluna in mensal.columns if coluna.startswith(FOCUS_NO_MODELO)]
+def expectativas_focus(datas):
+    """Pesquisa do último Relatório Focus publicado antes de cada data-base; t0 é o ano da pesquisa."""
+    semanal = ler_tratado("focus_semanal.csv", parse_dates=["Data", "data_publicacao"])
+    semanal["coluna"] = (
+        "focus_"
+        + semanal["Indicador"].map(FOCUS_INDICADORES)
+        + "_t"
+        + (semanal["DataReferencia"].astype(int) - semanal["Data"].dt.year).astype(str)
+    )
+    semanal = semanal[semanal["coluna"].str.startswith(FOCUS_NO_MODELO)]
     linhas = []
     for data_base in datas["data_base"]:
-        anteriores = mensal[mensal["focus_data_pesquisa"] < data_base].sort_values("focus_data_pesquisa")
-        ultima = anteriores.iloc[-1]
+        publicadas = semanal[semanal["data_publicacao"] < pd.Timestamp(data_base)]
+        # última estatística de cada indicador: numa semana, um indicador pode fechar num dia e outro no seguinte
+        ultima = publicadas[publicadas["Data"] == publicadas.groupby("Indicador")["Data"].transform("max")]
+        pesquisa = ultima["Data"].max()
         linha = {
             "data_base": data_base,
-            "data_pesquisa": ultima["focus_data_pesquisa"],
-            "ano_t0": ultima["focus_data_pesquisa"].year,
+            "data_pesquisa": pesquisa.date(),
+            "data_publicacao": ultima["data_publicacao"].max().date(),
+            "ano_t0": pesquisa.year,
         }
-        linha.update({coluna.replace("focus_", ""): ultima[coluna] for coluna in colunas})
+        linha.update({coluna.replace("focus_", ""): valor for coluna, valor in ultima.set_index("coluna")["Mediana"].items()})
         linhas.append(linha)
-    # O Focus ainda não publicava t+4 nessas datas; a coluna vazia sai.
-    return pd.DataFrame(linhas).dropna(axis=1, how="all")
+    # O Focus não traz o PIB de t+4 nessas datas; a coluna vazia sai.
+    tabela = pd.DataFrame(linhas)
+    fixas = ["data_base", "data_pesquisa", "data_publicacao", "ano_t0"]
+    horizontes = sorted(
+        (coluna for coluna in tabela.columns if coluna not in fixas),
+        key=lambda coluna: (FOCUS_NO_MODELO.index(f"focus_{coluna.rsplit('_t', 1)[0]}_t"), int(coluna.rsplit("_t", 1)[1])),
+    )
+    return tabela[[*fixas, *horizontes]].dropna(axis=1, how="all")
 
 
 def mercado_nas_datas(datas):
     """Só o que era público antes de cada data-base:
     spread Baa menos Treasury de 10 anos, média do mês anterior (FRED);
-    EMBI+ Brasil do último dia útil antes da data (Ipeadata). A série acabou em 30/07/2024, e a data de fev/2025
-    usa esse último valor, o mais recente público na data;
+    EMBI Global Diversified do Brasil do último dia útil antes da data (J.P. Morgan, pelo Banco Central da
+    República Dominicana), e o EMBI+ do Ipeadata, que parou em 30/07/2024, só para comparação;
     NTN-F de vencimento mais longo ofertada no último dia útil antes da data, pela taxa de compra (Tesouro Direto)."""
     spread = ler_tratado("spread_baa_mensal.csv", parse_dates=["mes"]).set_index("mes")["spread_baa"]
-    embi = ler_tratado("embi_diario.csv", parse_dates=["data"]).set_index("data")["embi_pb"]
+    embi = ler_tratado("embi_gd_diario.csv", parse_dates=["data"]).set_index("data")["embi_pb"]
+    embi_mais = ler_tratado("embi_diario.csv", parse_dates=["data"]).set_index("data")["embi_pb"]
     ntnf = ler_tratado("ntnf_diario.csv", parse_dates=["data", "vencimento"])
     linhas = []
     for data_base in datas["data_base"]:
         dia = pd.Timestamp(data_base)
         mes_anterior = (dia - pd.DateOffset(months=1)).to_period("M").to_timestamp()
         embi_antes = embi[embi.index < dia]
+        embi_mais_antes = embi_mais[embi_mais.index < dia]
         vespera_ntnf = ntnf.loc[ntnf["data"] < dia, "data"].max()
         mais_longa = ntnf[ntnf["data"] == vespera_ntnf].iloc[-1]  # a tabela vem ordenada por vencimento
         linhas.append(
@@ -258,6 +280,8 @@ def mercado_nas_datas(datas):
                 "spread_baa": spread[spread.index <= mes_anterior].iloc[-1],
                 "embi": embi_antes.iloc[-1] / 100,  # pontos-base para %
                 "data_embi": embi_antes.index[-1].date(),
+                "embi_mais": embi_mais_antes.iloc[-1] / 100,
+                "data_embi_mais": embi_mais_antes.index[-1].date(),
             }
         )
     return pd.DataFrame(linhas)
@@ -268,6 +292,13 @@ def retornos_eua():
     no ano anterior a ela."""
     dezembros = ler_tratado("retornos_eua_dezembro.csv")
     return dezembros[dezembros["ano"] <= ULTIMO_EXERCICIO]
+
+
+def tarifas_e_aliquotas():
+    """Alíquota de IR e CSLL e tarifa da B3, digitadas da lei e da tabela da B3 com a fonte de cada uma."""
+    return pd.read_csv(TARIFAS_E_ALIQUOTAS).rename(
+        columns={"parametro": "Parâmetro", "valor_pct": "Valor (%)", "fonte": "Fonte"}
+    )
 
 # ---------------------------------------------------------------- gravação
 CABECALHO_FUNDO = PatternFill("solid", fgColor="DCE6F1")
@@ -288,6 +319,8 @@ def formato(coluna, serie):
         return "#,##0.00"
     if "ao dia" in coluna:
         return "0.0000"
+    if coluna == "Valor (%)":  # a tarifa da B3 tem três casas
+        return "0.000"
     if "(%" in coluna:
         return "0.00"
     return "#,##0"  # R$ milhões, pontos do Ibovespa, milhões de ações
@@ -317,7 +350,7 @@ def main():
     precos = precos_diarios(base)
     datas = datas_base(fund, precos)
     precos["data"] = precos["data"].dt.date
-    expectativas = expectativas_focus(base, datas).rename(columns=NOMES_EXPECTATIVAS).rename(columns=nome_coluna_focus)
+    expectativas = expectativas_focus(datas).rename(columns=NOMES_EXPECTATIVAS).rename(columns=nome_coluna_focus)
     abas = {
         "Datas-base": datas.rename(columns=NOMES_DATAS),
         "Fundamentos": fund.rename(columns=NOMES_FUNDAMENTOS),
@@ -327,6 +360,7 @@ def main():
         "Expectativas Focus": expectativas,
         "Mercado nas datas": mercado_nas_datas(datas).rename(columns=NOMES_MERCADO),
         "Retornos EUA (anual)": retornos_eua().rename(columns=NOMES_EUA),
+        "Tarifas e alíquotas": tarifas_e_aliquotas(),
     }
     gravar(abas)
     for nome, tabela in abas.items():
