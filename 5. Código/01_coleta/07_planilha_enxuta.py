@@ -13,7 +13,7 @@ notebook lê. Ela tem o necessário para o FCD em 5 datas-base, uma logo após a
                          risco-país)
   Retornos EUA (anual)   retornos totais reais de ações e títulos de 10 anos dos EUA (prêmio histórico, Shiller)
 
-Lê a base completa do 06, as tabelas do 04b e as entradas manuais tiradas do 20-F; não baixa nada.
+Lê a base completa do 06, as tabelas do 04b e as entradas manuais (20-F e releases de resultados); não baixa nada.
 Os cabeçalhos trazem nome legível e unidade. Valores monetários em R$ milhões; ações em milhões.
 Uso: python 07_planilha_enxuta.py
 """
@@ -157,7 +157,8 @@ def fundamentos(base):
 
 
 def itens_extraordinarios():
-    """Ganhos (+) e perdas (−) que não se repetem, por exercício, digitados do 20-F com a fonte de cada um."""
+    """Ganhos (+) e perdas (−) que não se repetem, por exercício, digitados do release de resultados do 4º trimestre
+    (publicado no dia da DFP) com a fonte de cada um."""
     itens = pd.read_csv(ITENS_EXTRAORDINARIOS)
     return itens[itens["ano"].between(INICIO_HISTORICO, ULTIMO_EXERCICIO)]
 
